@@ -58,3 +58,33 @@ Réponses basées sur l’installation Laravel Sail dans `wishflix/` (WSL2, Dock
 17. Une URL inconnue lève aussi `NotFoundHttpException` pendant le routage, puis suit le même traitement.
 18. `abort(403)` suit la même logique : `errors::403`, sinon `errors::4xx`, sinon fallback.
 19. En résumé : `abort(404)` ou URL inconnue → `NotFoundHttpException` → `Handler::renderHttpException` → `errors::404`. Comme `resources/views/errors/404.blade.php` existe, c’est la 404 personnalisée qui s’affiche.
+
+## Séance 3 — Sous le capot
+
+### C1 — Comment `Game` devine sa table
+
+1. `Model::getTable()` retourne `$this->table ?? Str::snake(Str::pluralStudly(class_basename($this)))`.
+2. `App\Models\Game` → `Game` → `Games` → `games`.
+3. `GameReview` → `GameReviews` → `game_reviews`.
+4. Pour imposer un nom, définir `protected $table = 'nom_de_table';` dans le modèle.
+
+### C2 — Comment `belongsToMany` devine la table pivot
+
+5. Sans nom fourni, `belongsToMany` appelle `joiningTable(...)`.
+6. `joiningTable` construit les segments snake_case des deux modèles (`game`, `platform`).
+7. Il trie les segments avec `sort($segments)` puis fait `strtolower(implode('_', $segments))` → `game_platform`.
+8. Depuis `Platform::games()`, l’ordre initial change mais le tri donne aussi `game_platform` : les deux côtés visent la même table.
+9. `(new App\Models\Game)->joiningTable(App\Models\Platform::class)` retourne `game_platform`.
+10. Pour `User` et `Game`, la table pivot est `game_user`.
+
+### C3 — `$game->title` et `$game->category`
+
+11. `__get` intercepte l’accès aux propriétés non déclarées et appelle `getAttribute($key)`.
+12. `getAttribute` vérifie d’abord les attributs/colonnes (`$attributes`, casts), puis les relations (`relationLoaded`, `getRelationValue`).
+13. `title` suit le chemin attribut (colonne) ; `category` suit le chemin relation.
+14. Pour `category`, `getRelationshipFromMethod` appelle la méthode `Game::category()` (`app/Models/Game.php`).
+15. Si cette méthode ne retourne pas un objet `Relation`, Eloquent lève une `LogicException`.
+16. `relationLoaded('category')` passe à `true` après le premier accès ; le résultat est mémorisé dans `$this->relations` via `setRelation`.
+17. 1ère lecture → requête SQL si la relation n’est pas chargée ; 2e lecture → valeur en mémoire, 0 requête supplémentaire.
+18. Avec 20 jeux sans eager loading : 1 requête pour la liste + 20 pour les catégories = 21 requêtes. `with('category')` évite ce N+1.
+19. `$game->category` passe par `__get` → `getAttribute` ; si la relation n’est pas chargée, Eloquent appelle `category()`, exécute la requête, stocke le modèle dans `relations['category']` et le retourne. Les accès suivants lisent directement ce cache mémoire.
