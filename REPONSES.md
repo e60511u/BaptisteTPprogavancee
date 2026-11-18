@@ -28,3 +28,33 @@ Réponses basées sur l’installation Laravel Sail dans `wishflix/` (WSL2, Dock
 1. `cache:clear` vide le cache ; `migrate:status` affiche l’état des migrations.
 2. `make:controller --help` propose notamment `-m/--model`, `-r/--resource`, `--api`, `-R/--requests`, `-t/--test` (ou `--pest`) et `-p/--pivot`.
 3. Dans Tinker, `config('app.name')` affiche le nom de l’application sans ouvrir `.env`.
+
+## Séance 2 — Sous le capot
+
+### C1 — Ce que devient `{{ ... }}`
+
+1. Blade compile les vues dans `storage/framework/views/` (fichiers PHP au nom haché). `{{ $game->title }}` devient par exemple `<?php echo e($game->title); ?>` (`CompilesEchos::compileRegularEchos`).
+2. Le fichier compilé est du PHP pur : un `@forelse` devient des structures `if`/`foreach`.
+3. `{{ }}` passe par `e()`, qui utilise `htmlspecialchars(...)` pour échapper le HTML (protection XSS).
+4. `{{ }}` échappe le contenu ; `{!! !!}` l’affiche brut sans échappement (`compileRawEchos`).
+5. `php artisan view:clear` vide le cache des vues compilées ; Laravel recompile les vues à la demande au rendu suivant.
+
+### C2 — Qui répond à `->whereNumber('id')`
+
+6. `whereNumber` est défini dans le trait `CreatesRegularExpressionRouteConstraints` ; la contrainte est la regex `[0-9]+`.
+7. Elle délègue à `assignExpressionToParameters(...)`, qui appelle `Route::where(...)` pour associer le paramètre `id` à la regex.
+8. Le trait est utilisé dans la classe `Illuminate\Routing\Route` (`use CreatesRegularExpressionRouteConstraints`).
+9. `Route::where(...)` range les contraintes dans la propriété `$wheres`.
+10. `whereAlpha` → `[a-zA-Z]+`, `whereAlphaNumeric` → `[a-zA-Z0-9]+`. `abc` passe `whereAlpha`, `abc123` passe `whereAlphaNumeric`, mais pas `whereNumber`. Même principe pour `whereUuid`, `whereUlid`, `whereIn`, etc.
+11. `->where('id', '[0-9]+')` est équivalent à `->whereNumber('id')` ; c’est un raccourci.
+
+### C3 — De `abort(404)` à la page 404
+
+12. Le helper global `abort(...)` appelle `app()->abort(...)`.
+13. Pour un 404, `Application::abort` lève `NotFoundHttpException` ; pour les autres codes, `HttpException`.
+14. Le handler passe par `renderHttpException` puis `getHttpExceptionView`, qui cherche `errors::404` pour afficher la vue.
+15. Si `errors::404` n’existe pas, il tente la vue de famille `errors::4xx`, puis le rendu par défaut du framework.
+16. `RegisterErrorViewPaths` enregistre le namespace `errors` d’abord sur `resources/views/errors` de l’application, puis sur les vues du framework : la 404 du projet prime.
+17. Une URL inconnue lève aussi `NotFoundHttpException` pendant le routage, puis suit le même traitement.
+18. `abort(403)` suit la même logique : `errors::403`, sinon `errors::4xx`, sinon fallback.
+19. En résumé : `abort(404)` ou URL inconnue → `NotFoundHttpException` → `Handler::renderHttpException` → `errors::404`. Comme `resources/views/errors/404.blade.php` existe, c’est la 404 personnalisée qui s’affiche.
