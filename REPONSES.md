@@ -88,3 +88,20 @@ Réponses basées sur l’installation Laravel Sail dans `wishflix/` (WSL2, Dock
 17. 1ère lecture → requête SQL si la relation n’est pas chargée ; 2e lecture → valeur en mémoire, 0 requête supplémentaire.
 18. Avec 20 jeux sans eager loading : 1 requête pour la liste + 20 pour les catégories = 21 requêtes. `with('category')` évite ce N+1.
 19. `$game->category` passe par `__get` → `getAttribute` ; si la relation n’est pas chargée, Eloquent appelle `category()`, exécute la requête, stocke le modèle dans `relations['category']` et le retourne. Les accès suivants lisent directement ce cache mémoire.
+
+## Séance 4 — Sous le capot
+
+### C1 — D’où vient `when()`
+
+1. `when()` n’est pas définie directement dans `Eloquent\Builder` ; elle vient du trait `Conditionable` (`Illuminate\Conditionable\Traits\Conditionable`).
+2. Si la valeur est falsy (`null`, chaîne vide…), `when` ne modifie pas la requête et retourne `$this`.
+3. Le callback reçoit `($this, $value)` ; s’il retourne `null`, `?? $this` renvoie le builder.
+4. `Game::where('featured', true)->when(null, fn ($q) => $q->where('rating', '>', 9))->toSql()` ignore le `when` : le SQL ne garde que la condition sur `featured`.
+
+### C2 — Comment `paginate()` fabrique les pages
+
+5. `paginate` résout la page courante (`resolveCurrentPage`), compte le total (`getCountForPagination`), récupère les éléments avec `forPage(...)->get(...)`, puis construit le paginateur.
+6. En général 2 requêtes SQL : un `count(*)` pour le total, puis le `select ... limit ... offset ...` de la page.
+7. Pour `page=3` et 5 éléments par page : `offset 10` et `limit 5` (`Query\Builder::forPage`).
+8. Le résultat est un `Illuminate\Pagination\LengthAwarePaginator` avec `total()`, `currentPage()`, `lastPage()`, `perPage()`.
+9. Laravel lit `?page=...`, compte le total, récupère la tranche demandée et l’encapsule dans le paginateur. La vue affiche les items et les liens (`links()`), et `withQueryString()` conserve les filtres dans la pagination.
