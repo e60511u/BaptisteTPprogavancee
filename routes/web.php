@@ -7,6 +7,9 @@ Route::get('/', [GameController::class, 'index'])->name('home');
 Route::get('/game/{id}', [GameController::class, 'show'])
     ->whereNumber('id')
     ->name('games.show');
+
+Route::resource('games', GameController::class)->except(['index', 'show']);
+
 Route::get('/wishlist', [GameController::class, 'wishlist'])->name('wishlist');
 Route::get('/login', [GameController::class, 'login'])->name('login');
 
