@@ -11,5 +11,5 @@ Route::get('/game/{id}', [GameController::class, 'show'])
 Route::resource('games', GameController::class)->except(['index', 'show']);
 
 Route::get('/wishlist', [GameController::class, 'wishlist'])->name('wishlist');
-Route::get('/login', [GameController::class, 'login'])->name('login');
 
+require __DIR__.'/auth.php';
